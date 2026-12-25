@@ -258,8 +258,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show)
 
     if (ShowDialog(NULL, TITLE,
             L"Done. Restart Windows Explorer now to apply the change?\n\n"
-            L"Your taskbar will disappear briefly and open folder windows will close. "
-            L"Finish any file copies first.\n\nChoose No to apply it at your next sign-in.",
+            L"Your taskbar WILL disappear briefly and  ALL open folder windows will close. "
+            L"FINISH ALL file copies first.\n\nChoose NO to apply it at your next reboot.",
             L"Yes", L"No", TRUE)) {
         Explorers(TRUE);
         Sleep(3000);
