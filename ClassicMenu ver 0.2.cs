@@ -95,10 +95,65 @@ class ClassicMenu
             panel.Controls.Add(body);
             panel.Controls.Add(row);
             f.Controls.Add(panel);
+
+            MenuItem file = new MenuItem("&File");
+            file.MenuItems.Add("E&xit", delegate { Environment.Exit(0); });
+            MenuItem about = new MenuItem("&About");
+            about.MenuItems.Add("About This Program", delegate
+            {
+                ShowAbout(f);
+            });
+            f.Menu = new MainMenu(new MenuItem[] { file, about });
             f.CancelButton = no;
             f.ActiveControl = no;
 
             return f.ShowDialog() == DialogResult.Yes;
+        }
+    }
+
+    static void ShowAbout(Form owner)
+    {
+        Color blue = Color.FromArgb(0, 95, 184);
+        using (Form f = new Form())
+        {
+            f.Text = "About This Program";
+            f.Font = new Font("Segoe UI Semibold", 13F);
+            f.BackColor = Color.White;
+            f.ForeColor = Color.FromArgb(25, 25, 25);
+            f.FormBorderStyle = FormBorderStyle.FixedDialog;
+            f.MaximizeBox = f.MinimizeBox = false;
+            f.StartPosition = FormStartPosition.CenterParent;
+            f.AutoSize = true;
+            f.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+            TableLayoutPanel panel = new TableLayoutPanel();
+            panel.AutoSize = true;
+            panel.ColumnCount = 1;
+            panel.Padding = new Padding(28);
+
+            Label header = new Label();
+            header.Text = Title;
+            header.Font = new Font("Segoe UI", 18F, FontStyle.Bold);
+            header.ForeColor = blue;
+            header.AutoSize = true;
+            header.Margin = new Padding(0, 0, 0, 18);
+
+            Label body = new Label();
+            body.Text = "Written By C. Williams\nVersion 0.2";
+            body.AutoSize = true;
+
+            Button ok = MakeButton("OK", DialogResult.OK, blue, Color.White, blue);
+            ok.Anchor = AnchorStyles.Right;
+            ok.Margin = new Padding(0, 28, 0, 0);
+
+            panel.Controls.Add(header);
+            panel.Controls.Add(body);
+            panel.Controls.Add(ok);
+            f.Controls.Add(panel);
+            f.AcceptButton = ok;
+            f.CancelButton = ok;
+
+            f.ShowDialog(owner);
         }
     }
 
