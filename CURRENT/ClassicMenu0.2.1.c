@@ -4,13 +4,17 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <shellapi.h>
+#include <wchar.h>
 
 #define ROOT L"Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}"
 #define KEY ROOT L"\\InprocServer32"
-#define TITLE L"Classic Right-Click Menu"
+#define TITLE L"Classic Right-Click Menu 0.2.1"
 #define BLUE RGB(0, 95, 184)
 #define TEXT_COLOR RGB(25, 25, 25)
-enum { ID_YES = 101, ID_NO, ID_EXIT, ID_ABOUT };
+#define RED RGB(200, 0, 0)
+#define INTRO L"WARNING: This changes the Windows registry.\n"
+#define RISK L"USE AT YOUR OWN RISK.\n"
+enum { ID_YES = 101, ID_NO, ID_EXIT, ID_ABOUT, ID_LINK };
 
 typedef struct { const wchar_t *body; int done, result; } Dialog;
 
@@ -30,8 +34,68 @@ static int ShowDialog(HWND owner, const wchar_t *caption, const wchar_t *body,
 
 static void ShowAbout(HWND owner)
 {
-    ShowDialog(owner, L"About This Program", L"Written By: C. Williams\nVersion 0.2.1",
+    ShowDialog(owner, L"About This Program", L"Written By: C. Williams\nVersion: 0.2.1",
                L"OK", NULL, FALSE);
+}
+
+static void ShowChanges(HWND owner)
+{
+    ShowDialog(owner, L"What This Changes",
+        L"Only this registry key, for your user account:\n\n"
+        L"HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\\n"
+        L"{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\\n"
+        L"InprocServer32\n\n"
+        L"Restore classic menu: creates the key with an empty (Default) value.\n\n"
+        L"Revert to Windows 11 menu: deletes the {86ca1aa0...} key and everything in it.\n\n"
+        L"If you choose to restart Explorer, it is closed and started again.",
+        L"OK", NULL, FALSE);
+}
+
+static void DrawLink(const DRAWITEMSTRUCT *d)
+{
+    HFONT font = CreateFontW(-MulDiv(12, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, TRUE, 0,
+                             DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    HFONT old = (HFONT)SelectObject(d->hDC, font);
+    RECT r = d->rcItem;
+
+    FillRect(d->hDC, &r, (HBRUSH)GetStockObject(WHITE_BRUSH));
+    SetBkMode(d->hDC, TRANSPARENT);
+    SetTextColor(d->hDC, BLUE);
+    DrawTextW(d->hDC, L"See exactly what this changes", -1, &r, DT_VCENTER | DT_SINGLELINE);
+    if (d->itemState & ODS_FOCUS) {
+        SetTextColor(d->hDC, TEXT_COLOR);
+        DrawFocusRect(d->hDC, &r);
+    }
+    SelectObject(d->hDC, old);
+    DeleteObject(font);
+}
+
+/* Word-wraps text; \001 starts red and \002 ends it. Returns the height. */
+static int DrawRich(HDC dc, const wchar_t *p, const RECT *r, BOOL paint)
+{
+    int x = r->left, y = r->top;
+    TEXTMETRICW tm;
+    SIZE size;
+
+    GetTextMetricsW(dc, &tm);
+    while (*p) {
+        if (*p == L'\n') { x = r->left; y += tm.tmHeight; p++; }
+        else if (*p == 1) { SetTextColor(dc, RED); p++; }
+        else if (*p == 2) { SetTextColor(dc, TEXT_COLOR); p++; }
+        else if (*p == L' ') {
+            GetTextExtentPoint32W(dc, p, 1, &size);
+            x += size.cx;
+            p++;
+        } else {
+            int n = (int)wcscspn(p, L" \n\001\002");
+            GetTextExtentPoint32W(dc, p, n, &size);
+            if (x > r->left && x + size.cx > r->right) { x = r->left; y += tm.tmHeight; }
+            if (paint) TextOutW(dc, x, y, p, n);
+            x += size.cx;
+            p += n;
+        }
+    }
+    return y + tm.tmHeight - r->top;
 }
 
 static void DrawButton(const DRAWITEMSTRUCT *d)
@@ -85,16 +149,38 @@ static LRESULT CALLBACK WndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         r.top += S(52);
         SelectObject(dc, bodyFont);
         SetTextColor(dc, TEXT_COLOR);
-        DrawTextW(dc, d->body, -1, &r, DT_WORDBREAK);
+        if (wcsstr(d->body, INTRO RISK) == d->body) {
+            r.top += DrawTextW(dc, INTRO, lstrlenW(INTRO) - 1, &r, DT_WORDBREAK);
+            SetTextColor(dc, RED);
+            r.top += DrawTextW(dc, RISK, lstrlenW(RISK) - 1, &r, DT_CENTER | DT_WORDBREAK);
+            SetTextColor(dc, TEXT_COLOR);
+            DrawTextW(dc, d->body + lstrlenW(INTRO RISK), -1, &r, DT_WORDBREAK);
+        } else if (wcschr(d->body, 1)) {
+            DrawRich(dc, d->body, &r, TRUE);
+        } else {
+            DrawTextW(dc, d->body, -1, &r, DT_WORDBREAK);
+        }
         EndPaint(w, &ps);
         return 0;
     }
     case WM_DRAWITEM:
-        DrawButton((const DRAWITEMSTRUCT *)lp);
+        if (((const DRAWITEMSTRUCT *)lp)->CtlID == ID_LINK)
+            DrawLink((const DRAWITEMSTRUCT *)lp);
+        else
+            DrawButton((const DRAWITEMSTRUCT *)lp);
         return TRUE;
+    case WM_SETCURSOR:
+        if (GetDlgCtrlID((HWND)wp) == ID_LINK) {
+            SetCursor(LoadCursor(NULL, IDC_HAND));
+            return TRUE;
+        }
+        break;
     case WM_COMMAND:
+        if (LOWORD(wp) == IDOK && GetDlgCtrlID(GetFocus()) == ID_LINK)
+            wp = ID_LINK;
         switch (LOWORD(wp)) {
         case ID_EXIT:  ExitProcess(0);
+        case ID_LINK:  ShowChanges(w); return 0;
         case ID_ABOUT: ShowAbout(w); return 0;
         case IDOK:     d->result = GetDlgCtrlID(GetFocus()) == ID_YES; break;
         case ID_YES:   d->result = 1; break;
@@ -130,7 +216,10 @@ static int ShowDialog(HWND owner, const wchar_t *caption, const wchar_t *body,
     MSG msg;
 
     SelectObject(dc, bodyFont);
-    DrawTextW(dc, body, -1, &r, DT_WORDBREAK | DT_CALCRECT);
+    if (wcschr(body, 1))
+        r.bottom = DrawRich(dc, body, &r, FALSE);
+    else
+        DrawTextW(dc, body, -1, &r, DT_WORDBREAK | DT_CALCRECT);
     ReleaseDC(NULL, dc);
     bodyHeight = r.bottom;
     height = S(28 + 52) + bodyHeight + S(28 + 46 + 28);
@@ -160,6 +249,11 @@ static int ShowDialog(HWND owner, const wchar_t *caption, const wchar_t *body,
         first = last = MakeButton(w, yes, ID_YES, x, height - S(74));
     }
     (void)first;
+
+    if (wcsstr(body, INTRO) == body) {
+        HWND link = MakeButton(w, L"", ID_LINK, S(28), height - S(74));
+        SetWindowPos(link, NULL, 0, 0, S(256), S(46), SWP_NOMOVE | SWP_NOZORDER);
+    }
 
     if (owner) EnableWindow(owner, FALSE);
     ShowWindow(w, SW_SHOW);
@@ -233,10 +327,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show)
                            value, &size) == ERROR_SUCCESS && value[0] == 0;
 
     if (!ShowDialog(NULL, TITLE, enabled
-            ? L"WARNING: This changes the Windows registry.\nUse at your own risk.\n\n"
-              L"The classic menu is already turned on.\n\n"
-              L"Do you want to go back to the Windows 11 menu?"
-            : L"WARNING: This changes the Windows registry.\nUse at your own risk.\n\n"
+            ? INTRO RISK L"\n"
+              L"The classic menu has already been restored.\n\n"
+              L"Do you want to revert to the Windows 11 menu?"
+            : INTRO RISK L"\n"
               L"Do you want to restore the classic right-click menu?",
             L"Yes", L"No", TRUE))
         return 0;
@@ -258,8 +352,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prev, LPSTR cmd, int show)
 
     if (ShowDialog(NULL, TITLE,
             L"Done. Restart Windows Explorer now to apply the change?\n\n"
-            L"Your taskbar WILL disappear briefly and  ALL open folder windows will close. "
-            L"FINISH ALL file copies first.\n\nChoose NO to apply it at your next reboot.",
+            L"\001FINISH\002 ALL file copies first.\n"
+            L"Your taskbar WILL \001DISAPPEAR\002 briefly and ALL open folder windows will close."
+            L"\n\nChoose NO to apply it at your next reboot.",
             L"Yes", L"No", TRUE)) {
         Explorers(TRUE);
         Sleep(3000);
